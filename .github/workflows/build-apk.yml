@@ -1,0 +1,87 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Extract ZIP (No Changes)
+        run: |
+          mkdir -p www
+          unzip -o signal-analyzer-netlify-v10.zip -d www
+          ls -la www
+
+      - name: Setup Capacitor & Android
+        run: |
+          npm init -y
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          cat << 'EOF' > capacitor.config.json
+          {
+            "appId": "com.signalanalyzer.v10",
+            "appName": "Signal Analyzer",
+            "webDir": "www",
+            "server": {
+              "androidScheme": "https",
+              "cleartext": true
+            }
+          }
+          EOF
+          npx cap add android
+          npx cap sync android
+
+      - name: Apply App Icon from ZIP
+        run: |
+          if [ -f www/icon-512.png ] && file www/icon-512.png | grep -qi "PNG image data"; then
+            rm -rf android/app/src/main/res/mipmap-anydpi-v26
+            for dir in android/app/src/main/res/mipmap-*; do
+              if [ -d "$dir" ]; then
+                cp www/icon-512.png "$dir/ic_launcher.png"
+                cp www/icon-512.png "$dir/ic_launcher_round.png"
+              fi
+            done
+          fi
+
+      - name: Build Android APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          cd ..
+          cp android/app/build/outputs/apk/debug/app-debug.apk Signal-Analyzer-v10.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Signal-Analyzer-v10-APK
+          path: Signal-Analyzer-v10.apk
+
+      - name: Publish Direct APK Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v10-build-${{ github.run_number }}
+          name: Signal Analyzer v10 (Build ${{ github.run_number }})
+          files: Signal-Analyzer-v10.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
